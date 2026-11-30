@@ -3,7 +3,7 @@
 
 import pandas as pd
 import numpy as np
-import matplotlib.pyplot as plt
+import plotly.graph_objects as go
 import yfinance as yf
 from pandas_datareader.data import DataReader
 from datetime import date
@@ -12,24 +12,86 @@ import streamlit as st
 
 trading_days = 252
 
-st.set_page_config(page_title='Global 80/20 Portfolio', layout='wide')
-st.title('Global 80/20 Portfolio – Backtest')
-st.write('Strategy: US equities (VTI), international equities (VXUS) and bonds (BND), '
-         'with fixed weights and periodic rebalancing. '
-         'Change the assumptions in the sidebar and see how performance changes.')
+st.set_page_config(page_title='Global 80/20 Portfolio', page_icon='🌍', layout='wide')
+
+# ---------------------------------------------------------------
+# Look and feel (dark background, gradient cards, pill tabs)
+# ---------------------------------------------------------------
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap');
+.stApp, .stMarkdown, .stButton button, .stDownloadButton button, input, label { font-family: 'DM Sans', sans-serif; }
+.block-container { padding-top: 2rem; max-width: 1250px; }
+h2, h3 { letter-spacing: -0.01em; font-weight: 500 !important; }
+
+.hero { position: relative; overflow: hidden; border-radius: 32px; padding: 38px 40px;
+        background: #121216; border: 1px solid #23232a; margin-bottom: 18px; }
+.hero:before { content: ""; position: absolute; width: 460px; height: 460px; right: -90px; top: -170px;
+        background: radial-gradient(circle, #ffb07a 0%, #ff7a45 28%, #6f6cff 55%, rgba(0,0,0,0) 72%);
+        filter: blur(34px); opacity: 0.9; }
+.hero:after { content: ""; position: absolute; width: 700px; height: 700px; right: -260px; top: -300px;
+        border: 1px solid rgba(255,255,255,0.18); border-radius: 50%; }
+.hero .eyebrow { position: relative; font-size: 0.85rem; letter-spacing: 0.12em; text-transform: uppercase; color: #a9a9b3; }
+.hero .title { position: relative; font-size: 2.6rem; font-weight: 500; line-height: 1.1; margin: 10px 0 12px; color: #fff; letter-spacing: -0.02em; }
+.hero .text { position: relative; max-width: 640px; color: #c9c9d1; font-size: 1.02rem; }
+.hero .pills { position: relative; margin-top: 18px; display: flex; gap: 8px; flex-wrap: wrap; }
+.hero .pill { border: 1px solid #3a3a44; border-radius: 999px; padding: 5px 14px; font-size: 0.85rem; color: #e6e6ea; background: rgba(18,18,22,0.6); }
+
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 6px 0 22px; }
+@media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi { position: relative; overflow: hidden; border-radius: 28px; padding: 20px 22px; min-height: 160px; color: #fff; cursor: help; }
+.kpi .label { font-size: 0.95rem; opacity: 0.92; }
+.kpi .value { font-size: 2.35rem; font-weight: 500; margin-top: 30px; letter-spacing: -0.02em; line-height: 1; }
+.kpi .value small { font-size: 1rem; opacity: 0.85; margin-left: 4px; }
+.kpi .sub { font-size: 0.85rem; opacity: 0.88; margin-top: 8px; }
+.kpi.coral { background: linear-gradient(165deg, #4d4660 0%, #b9737a 65%, #e39184 100%); }
+.kpi.sage  { background: radial-gradient(circle at 62% 62%, #0b0d0c 0%, #26322d 42%, #8aa596 100%); }
+.kpi.pink  { background: radial-gradient(circle at 62% 55%, #7d1149 0%, #c4549a 42%, #e7a9d2 100%); }
+.kpi.blue  { background: radial-gradient(circle at 38% 72%, #05060f 0%, #2a3cab 55%, #4359dd 100%); }
+
+.insight { border-radius: 24px; padding: 18px 22px; background: #15151a; border: 1px solid #26262e; margin: 4px 0 18px; }
+.insight b { color: #ffb07a; }
+.insight ul { margin: 6px 0 0 0; padding-left: 18px; }
+.insight li { margin: 4px 0; color: #d6d6dc; }
+
+.stTabs [data-baseweb="tab-list"] { gap: 8px; }
+.stTabs [data-baseweb="tab"] { border: 1px solid #34343d; border-radius: 999px; padding: 6px 18px; height: auto; background: transparent; }
+.stTabs [aria-selected="true"] { background: #f1f1f4; }
+.stTabs [aria-selected="true"] p { color: #0b0b0d; }
+.stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] { display: none; }
+div[data-testid="stExpander"] details { border-radius: 18px; }
+</style>
+""", unsafe_allow_html=True)
 
 # ---------------------------------------------------------------
 # User inputs (default values = the strategy in the prospectus)
 # ---------------------------------------------------------------
-st.sidebar.header('Assumptions')
-equity_pct = st.sidebar.slider('Equity weight (%)', 0, 100, 80, step=5)
-us_pct = st.sidebar.slider('US share of equities (%)', 0, 100, 60, step=5)
-frequency = st.sidebar.selectbox('Rebalancing frequency', ['Quarterly', 'Monthly', 'Annual'])
-cost_bps = st.sidebar.slider('Transaction costs (bps)', 0, 50, 10, step=5)
-start = st.sidebar.date_input('Start date', date(2011, 4, 1),
-                              min_value=date(2011, 4, 1), max_value=date(2025, 1, 1))
-end = st.sidebar.date_input('End date', date(2025, 12, 31),
-                            min_value=date(2012, 1, 1), max_value=date(2025, 12, 31))
+DEFAULTS = {'equity_pct': 80, 'us_pct': 60, 'frequency': 'Quarterly', 'cost_bps': 10,
+            'start': date(2011, 4, 1), 'end': date(2025, 12, 31)}
+for key, value in DEFAULTS.items():
+    if key not in st.session_state:
+        st.session_state[key] = value
+
+
+def reset_settings():
+    for key, value in DEFAULTS.items():
+        st.session_state[key] = value
+    st.session_state['just_reset'] = True
+
+
+st.sidebar.markdown('### Assumptions')
+st.sidebar.caption('Change any assumption and the whole app updates.')
+equity_pct = st.sidebar.slider('Equity weight (%)', 0, 100, step=5, key='equity_pct',
+                               help='Share of the portfolio in equities (VTI + VXUS). The rest goes to bonds (BND).')
+us_pct = st.sidebar.slider('US share of equities (%)', 0, 100, step=5, key='us_pct',
+                           help='How the equity part is split between the US (VTI) and the rest of the world (VXUS).')
+frequency = st.sidebar.selectbox('Rebalancing frequency', ['Quarterly', 'Monthly', 'Annual'], key='frequency',
+                                 help='How often the portfolio is brought back to the target weights.')
+cost_bps = st.sidebar.slider('Transaction costs (bps)', 0, 50, step=5, key='cost_bps',
+                             help='Cost paid on the amount traded at each rebalancing. 1 bp = 0.01%.')
+start = st.sidebar.date_input('Start date', value=None, min_value=date(2011, 4, 1), max_value=date(2025, 1, 1), key='start')
+end = st.sidebar.date_input('End date', value=None, min_value=date(2012, 1, 1), max_value=date(2025, 12, 31), key='end')
+st.sidebar.button('↺ Reset to prospectus strategy', on_click=reset_settings, width='stretch')
 
 equity = equity_pct / 100
 us = us_pct / 100
@@ -41,9 +103,20 @@ bench_weights = np.array([equity, 1 - equity])
 
 period_code = {'Monthly': 'M', 'Quarterly': 'Q', 'Annual': 'Y'}[frequency]
 
-st.sidebar.write('**Portfolio weights**')
+st.sidebar.markdown('---')
+st.sidebar.markdown('**Portfolio weights**')
 st.sidebar.write(f'VTI {portfolio_weights[0]:.0%} · VXUS {portfolio_weights[1]:.0%} · BND {portfolio_weights[2]:.0%}')
-st.sidebar.write(f'**Benchmark:** {equity:.0%} ACWI + {1 - equity:.0%} BND')
+st.sidebar.markdown(f'**Benchmark:** {equity:.0%} ACWI + {1 - equity:.0%} BND')
+
+# Notifications when the settings change
+current = (equity_pct, us_pct, frequency, cost_bps, start, end)
+is_default = current == tuple(DEFAULTS.values())
+previous = st.session_state.get('previous_settings')
+if st.session_state.pop('just_reset', False):
+    st.toast('Back to the prospectus strategy (80/20, 60% US, quarterly, 10 bps).', icon='↺')
+elif previous is not None and previous != current:
+    st.toast(f'Updated: {equity_pct}% equities · {us_pct}% US · {frequency} · {cost_bps} bps', icon='✅')
+st.session_state['previous_settings'] = current
 
 
 # ---------------------------------------------------------------
@@ -66,11 +139,15 @@ def load_data():
     return prices[all_tickers], rf_daily
 
 
+if start is None or end is None:
+    st.warning('Please choose a start and an end date in the sidebar.')
+    st.stop()
 if start >= end:
-    st.error('The start date must be before the end date.')
+    st.error('The start date must be before the end date. Please change the dates in the sidebar.')
     st.stop()
 
-all_prices, all_rf = load_data()
+with st.spinner('Downloading market data from Yahoo Finance and FRED...'):
+    all_prices, all_rf = load_data()
 prices = all_prices.loc[str(start):str(end)]
 returns = prices.pct_change().dropna()
 rf_daily = all_rf.loc[returns.index]
@@ -140,63 +217,305 @@ returns['Portfolio'], avg_turnover = backtest(returns[tickers], portfolio_weight
 returns['Benchmark'], _ = backtest(returns[bench_tickers], bench_weights, 0)
 returns['ACWI_only'] = returns['ACWI']
 
+
 # ---------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------
+bench_label = f'Benchmark ({equity:.0%} ACWI / {1 - equity:.0%} BND)'
 series = ['Portfolio', 'Benchmark', 'ACWI_only']
 CumulativeReturns = (1 + returns[series]).cumprod()
 CumulativeReturns.loc[prices.index[0]] = 1
 CumulativeReturns = CumulativeReturns.sort_index()
-CumulativeReturns.columns = ['Portfolio', f'Benchmark ({equity:.0%} ACWI / {1 - equity:.0%} BND)', 'ACWI']
+CumulativeReturns.columns = ['Portfolio', bench_label, 'ACWI']
 
 drawdown = CumulativeReturns / CumulativeReturns.cummax() - 1
 
-col1, col2, col3, col4 = st.columns(4)
+# Same colour for each series in every chart
+colors = {'Portfolio': '#ff8a5b', bench_label: '#7b8cff', 'ACWI': '#8c8c96'}
+short_names = ['Portfolio', 'Benchmark', 'ACWI']
+short_colors = [colors['Portfolio'], colors[bench_label], colors['ACWI']]
+
+
+def format_table(df, pct_rows, decimals=None):
+    # Percent rows shown as 9.00%, the others as plain numbers
+    decimals = decimals or {}
+    styler = df.style
+    for row in df.index:
+        if row in pct_rows:
+            fmt = '{:.2%}'
+        else:
+            fmt = '{:.' + str(decimals.get(row, 2)) + 'f}'
+        styler = styler.format(fmt, subset=pd.IndexSlice[[row], :])
+    return styler
+
+
+def style_fig(fig, height=420, y_title=None, y_format=None, title=None):
+    fig.update_layout(template='plotly_dark', paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
+                      font=dict(family='DM Sans, sans-serif', color='#d8d8de', size=13),
+                      title=dict(text=title, font=dict(size=15, color='#f1f1f4')) if title else None,
+                      height=height, margin=dict(l=10, r=10, t=50 if title else 10, b=10),
+                      legend=dict(orientation='h', yanchor='bottom', y=1.02, x=0, bgcolor='rgba(0,0,0,0)'),
+                      hoverlabel=dict(bgcolor='#1c1c22', bordercolor='#3a3a44', font=dict(color='#ffffff')))
+    fig.update_xaxes(showgrid=False, linecolor='#2c2c33')
+    fig.update_yaxes(gridcolor='rgba(255,255,255,0.07)', zeroline=False, title=y_title, tickformat=y_format)
+    return fig
+
+
+def line_chart(df, y_title, y_format, dashed=(), fill_portfolio=False):
+    fig = go.Figure()
+    for name in df.columns:
+        fig.add_trace(go.Scatter(
+            x=df.index, y=df[name], name=name, mode='lines',
+            line=dict(color=colors[name], width=2.4 if name == 'Portfolio' else 1.6,
+                      dash='dot' if name in dashed else 'solid'),
+            fill='tozeroy' if (fill_portfolio and name == 'Portfolio') else None,
+            fillcolor='rgba(255,138,91,0.12)',
+            hovertemplate='%{y:' + y_format + '}'))
+    style_fig(fig, y_title=y_title, y_format=y_format)
+    fig.update_layout(hovermode='x unified')
+    return fig
+
+
+def bar_chart(values, title, y_format, text_format):
+    fig = go.Figure(go.Bar(x=short_names, y=values, marker_color=short_colors, marker_line_width=0,
+                           texttemplate='%{y:' + text_format + '}', textposition='outside', cliponaxis=False,
+                           hovertemplate='%{y:' + text_format + '}<extra></extra>'))
+    style_fig(fig, height=330, y_format=y_format, title=title)
+    fig.update_layout(showlegend=False, bargap=0.45)
+    return fig
+
+
 stats = performance(returns['Portfolio'], returns['Benchmark'])
-col1.metric('Final value of 1 USD', f'{CumulativeReturns.iloc[-1, 0]:.2f}',
-            f'{CumulativeReturns.iloc[-1, 0] - CumulativeReturns.iloc[-1, 1]:+.2f} vs benchmark')
-col2.metric('Annualized return (CAGR)', f"{stats['Annualized return (CAGR)']:.2%}")
-col3.metric('Volatility', f"{stats['Volatility']:.2%}")
-col4.metric('Maximum drawdown', f'{drawdown.iloc[:, 0].min():.2%}')
+bench_stats = performance(returns['Benchmark'], returns['ACWI_only'])
+acwi_stats = performance(returns['ACWI_only'], returns['Benchmark'])
+stats_acwi = performance(returns['Portfolio'], returns['ACWI_only'])
 
-st.subheader('Cumulative performance (start = 1)')
-fig, ax = plt.subplots(figsize=(10, 4.5))
-CumulativeReturns.plot(ax=ax)
-ax.set_ylabel('Value')
-st.pyplot(fig)
+final_value = CumulativeReturns.iloc[-1, 0]
+final_bench = CumulativeReturns.iloc[-1, 1]
+max_dd = drawdown['Portfolio'].min()
+max_dd_bench = drawdown[bench_label].min()
 
-st.subheader('Performance measures')
-# Table 1: measures of each series on its own (same as the notebook)
-standalone = ['Average annualized return', 'Annualized return (CAGR)', 'Volatility', 'Sharpe ratio']
-table = pd.DataFrame({
-    'Portfolio': stats,
-    'Benchmark': performance(returns['Benchmark'], returns['ACWI_only']),
-    'ACWI': performance(returns['ACWI_only'], returns['Benchmark'])})
-table = table.loc[standalone]
-st.dataframe(table.round(4), width='stretch')
+# Worst fall of the portfolio: when it happened and how long it took to recover
+trough_day = drawdown['Portfolio'].idxmin()
+peak_day = CumulativeReturns['Portfolio'].loc[:trough_day].idxmax()
+after_trough = CumulativeReturns['Portfolio'].loc[trough_day:]
+recovered = after_trough[after_trough >= CumulativeReturns['Portfolio'].loc[peak_day]]
+if len(recovered) > 0:
+    recovery_text = f'it took {(recovered.index[0] - trough_day).days} days to get back to the previous high'
+else:
+    recovery_text = 'it had not yet recovered its previous high by the end of the sample'
 
-fig3, axes = plt.subplots(1, 2, figsize=(12, 4))
-(table.loc[['Average annualized return', 'Volatility']] * 100).T.plot(kind='bar', ax=axes[0], rot=0)
-axes[0].set_title('Average annualized return and volatility')
-axes[0].set_ylabel('%')
-table.loc['Sharpe ratio'].plot(kind='bar', ax=axes[1], rot=0)
-axes[1].set_title('Sharpe ratio')
-st.pyplot(fig3)
+# ---------------------------------------------------------------
+# Header
+# ---------------------------------------------------------------
+st.markdown(f"""
+<div class="hero">
+<div class="eyebrow">Investor prospectus · interactive backtest</div>
+<div class="title">Global 80/20 Portfolio</div>
+<div class="text">A simple, low-cost way to own the world: US and international equities for long-term growth,
+with bonds to soften the falls. Change the assumptions in the sidebar and see how the strategy would have performed.</div>
+<div class="pills">
+<span class="pill">VTI {portfolio_weights[0]:.0%}</span>
+<span class="pill">VXUS {portfolio_weights[1]:.0%}</span>
+<span class="pill">BND {portfolio_weights[2]:.0%}</span>
+<span class="pill">{frequency} rebalancing</span>
+<span class="pill">{cost_bps} bps costs</span>
+<span class="pill">{prices.index[0]:%b %Y} – {prices.index[-1]:%b %Y}</span>
+</div>
+</div>
+""", unsafe_allow_html=True)
 
-# Table 2: portfolio measured against each benchmark (same as the notebook)
-st.write('Portfolio measured against each benchmark:')
-relative = ['Alpha (annualized)', 'Alpha p-value', 'Beta', 'R-squared (adj.)',
-            'Tracking error', 'Information ratio']
-vs_bench = pd.DataFrame({
-    f'vs Benchmark ({equity:.0%} ACWI / {1 - equity:.0%} BND)': stats,
-    'vs ACWI': performance(returns['Portfolio'], returns['ACWI_only'])})
-st.dataframe(vs_bench.loc[relative].round(4), width='stretch')
+# Messages about the current settings
+years_in_sample = len(returns) / trading_days
+if is_default:
+    st.success('You are viewing the strategy described in the prospectus. '
+               'These are the same numbers as in our notebook.', icon='📘')
+else:
+    st.info('You are exploring a variation of the prospectus strategy. '
+            'Use "Reset to prospectus strategy" in the sidebar to go back.', icon='🧭')
+if years_in_sample < 3:
+    st.warning(f'The sample covers only {years_in_sample:.1f} years. With such a short period the measures '
+               'are very sensitive to a few events, so read them with care.', icon='⚠️')
+if equity_pct in (0, 100):
+    st.warning('With 0% or 100% in equities, the portfolio holds only one asset class, '
+               'so it is no longer a balanced portfolio like the one in the prospectus.', icon='⚠️')
 
-st.subheader('Drawdown')
-fig2, ax2 = plt.subplots(figsize=(10, 3.5))
-drawdown.plot(ax=ax2)
-ax2.set_ylabel('Drawdown')
-st.pyplot(fig2)
+tab_overview, tab_bench, tab_risk, tab_costs, tab_about = st.tabs(
+    ['Overview', 'vs Benchmarks', 'Risk', 'Costs', 'About the strategy'])
+
+# ---------------------------------------------------------------
+# Tab 1: Overview
+# ---------------------------------------------------------------
+with tab_overview:
+    st.markdown(f"""
+<div class="kpi-grid">
+<div class="kpi coral" title="What 1 USD invested at the start would be worth at the end, after costs.">
+<div class="label">Final value of 1 USD</div>
+<div class="value">{final_value:.2f}<small>USD</small></div>
+<div class="sub">{final_value - final_bench:+.2f} vs benchmark</div>
+</div>
+<div class="kpi sage" title="Average yearly growth rate over the whole period (compound annual growth rate).">
+<div class="label">Annualized return (CAGR)</div>
+<div class="value">{stats['Annualized return (CAGR)'] * 100:.2f}<small>%</small></div>
+<div class="sub">Benchmark {bench_stats['Annualized return (CAGR)']:.2%}</div>
+</div>
+<div class="kpi pink" title="How much returns move up and down in a typical year. Higher means a bumpier ride.">
+<div class="label">Volatility</div>
+<div class="value">{stats['Volatility'] * 100:.2f}<small>%</small></div>
+<div class="sub">ACWI {acwi_stats['Volatility']:.2%}</div>
+</div>
+<div class="kpi blue" title="The largest fall from a previous high. It shows the worst loss an investor would have lived through.">
+<div class="label">Maximum drawdown</div>
+<div class="value">{max_dd * 100:.1f}<small>%</small></div>
+<div class="sub">Benchmark {max_dd_bench:.1%}</div>
+</div>
+</div>
+""", unsafe_allow_html=True)
+
+    better = 'above' if final_value >= final_bench else 'below'
+    st.markdown(f"""
+<div class="insight">
+<b>Key insights</b>
+<ul>
+<li>1 USD invested on {prices.index[0]:%d %b %Y} would have grown to <b>{final_value:.2f} USD</b>, {better} the benchmark ({final_bench:.2f} USD).</li>
+<li>The worst fall was <b>{max_dd:.1%}</b>, from {peak_day:%b %Y} to {trough_day:%b %Y}; {recovery_text}.</li>
+<li>The portfolio was {'less' if stats['Volatility'] < acwi_stats['Volatility'] else 'more'} volatile than an all-equity investment in the ACWI
+({stats['Volatility']:.1%} vs {acwi_stats['Volatility']:.1%} a year), mainly because of the {1 - equity:.0%} in bonds.</li>
+</ul>
+</div>
+""", unsafe_allow_html=True)
+
+    st.subheader('Growth of 1 USD')
+    st.caption('Hover to see the values on each date. Drag to zoom in on a period, double-click to reset.')
+    st.plotly_chart(line_chart(CumulativeReturns, 'Value of 1 USD', '.2f', dashed=('ACWI',)), width='stretch')
+
+    st.subheader('Performance measures')
+    standalone = ['Average annualized return', 'Annualized return (CAGR)', 'Volatility', 'Sharpe ratio']
+    table = pd.DataFrame({'Portfolio': stats, 'Benchmark': bench_stats, 'ACWI': acwi_stats}).loc[standalone]
+    st.dataframe(format_table(table, pct_rows=standalone[:3]), width='stretch')
+
+    left, middle, right = st.columns(3)
+    left.plotly_chart(bar_chart(table.loc['Average annualized return'], 'Average annualized return', '.0%', '.1%'),
+                      width='stretch')
+    middle.plotly_chart(bar_chart(table.loc['Volatility'], 'Volatility', '.0%', '.1%'), width='stretch')
+    right.plotly_chart(bar_chart(table.loc['Sharpe ratio'], 'Sharpe ratio', '.1f', '.2f'), width='stretch')
+
+    with st.expander('How to read these measures'):
+        st.markdown(f"""
+- **Average annualized return**: the average daily return, compounded over a year (252 trading days).
+- **Annualized return (CAGR)**: the yearly growth rate that turns 1 USD into the final value. It is what an investor actually earned per year.
+- **Volatility**: how much returns move around in a typical year. Higher volatility means a bumpier ride.
+- **Sharpe ratio**: return above the risk-free rate ({rf_annual:.2%} a year on average, 3-month US T-bill) per unit of volatility. Higher is better: more return for each unit of risk.
+""")
+
+# ---------------------------------------------------------------
+# Tab 2: vs Benchmarks
+# ---------------------------------------------------------------
+with tab_bench:
+    st.subheader('Portfolio measured against each benchmark')
+    relative = ['Alpha (annualized)', 'Alpha p-value', 'Beta', 'R-squared (adj.)',
+                'Tracking error', 'Information ratio']
+    vs_bench = pd.DataFrame({f'vs {bench_label}': stats, 'vs ACWI': stats_acwi}).loc[relative]
+    st.dataframe(format_table(vs_bench, pct_rows=['Alpha (annualized)', 'Tracking error'],
+                              decimals={'Alpha p-value': 3}), width='stretch')
+
+    p_value = stats['Alpha p-value']
+    if p_value < 0.05:
+        st.success(f'Against the benchmark, alpha is {stats["Alpha (annualized)"]:.2%} a year and statistically '
+                   f'significant (p-value {p_value:.3f} < 0.05).', icon='📈')
+    else:
+        st.info(f'Against the benchmark, alpha is {stats["Alpha (annualized)"]:.2%} a year, but it is not statistically '
+                f'significant (p-value {p_value:.3f} ≥ 0.05): we cannot rule out that the difference is due to chance.',
+                icon='🔎')
+
+    with st.expander('How to read these measures'):
+        st.markdown("""
+- **Alpha (annualized)**: the return the portfolio earned above what its exposure to the benchmark explains (CAPM regression on daily excess returns, annualized).
+- **Alpha p-value**: below 0.05 means the alpha is statistically different from zero.
+- **Beta**: how much the portfolio moves when the benchmark moves 1%. Not annualized.
+- **R-squared (adj.)**: share of the portfolio's daily moves explained by the benchmark. Close to 1 means it behaves very much like the benchmark.
+- **Tracking error**: yearly volatility of the difference between portfolio and benchmark returns.
+- **Information ratio**: average yearly return above the benchmark divided by the tracking error. It shows how consistent the outperformance is.
+""")
+
+# ---------------------------------------------------------------
+# Tab 3: Risk
+# ---------------------------------------------------------------
+with tab_risk:
+    st.subheader('Drawdown')
+    st.caption('Fall from the highest value reached so far. Click a name in the legend to hide or show it.')
+    st.plotly_chart(line_chart(drawdown, 'Drawdown', '.1%', dashed=('ACWI',), fill_portfolio=True), width='stretch')
+
+    st.subheader('Returns by calendar year')
+    annual = (1 + returns[series]).groupby(returns.index.year).prod() - 1
+    annual.columns = short_names
+    first_year = annual.index[0]
+    fig_year = go.Figure()
+    for name, color in zip(short_names, short_colors):
+        fig_year.add_trace(go.Bar(x=annual.index.astype(str), y=annual[name], name=name, marker_color=color,
+                                  marker_line_width=0, hovertemplate='%{y:.1%}'))
+    style_fig(fig_year, height=400, y_format='.0%')
+    fig_year.update_layout(barmode='group', hovermode='x unified', bargap=0.25)
+    st.plotly_chart(fig_year, width='stretch')
+    if prices.index[0].month > 1:
+        st.caption(f'{first_year} is a partial year (from {prices.index[0]:%d %b}).')
+    worst_year = annual['Portfolio'].idxmin()
+    st.info(f'The worst calendar year for the portfolio was {worst_year} ({annual.loc[worst_year, "Portfolio"]:.1%}), '
+            f'and the best was {annual["Portfolio"].idxmax()} ({annual["Portfolio"].max():.1%}).', icon='📅')
+
+# ---------------------------------------------------------------
+# Tab 4: Costs
+# ---------------------------------------------------------------
+with tab_costs:
+    st.subheader('Sensitivity to transaction costs')
+    st.caption('The same portfolio backtested with different cost assumptions. '
+               'Alpha is measured against the benchmark, which has no costs.')
+    cost_levels = sorted(set([0, 10, 25, cost_bps]))
+    results = {}
+    for bps in cost_levels:
+        port_returns, turnover = backtest(returns[tickers], portfolio_weights, bps)
+        cost_stats = performance(port_returns, returns['Benchmark'])
+        results[str(bps) + ' bps'] = [cost_stats['Annualized return (CAGR)'], cost_stats['Sharpe ratio'],
+                                      cost_stats['Alpha (annualized)'], (1 + port_returns).cumprod().iloc[-1],
+                                      turnover]
+    sensitivity = pd.DataFrame(results, index=['Annualized return (CAGR)', 'Sharpe ratio', 'Alpha (annualized)',
+                                               'Final value of 1 USD', 'Average turnover per rebalance'])
+    st.dataframe(format_table(sensitivity, pct_rows=['Annualized return (CAGR)', 'Alpha (annualized)',
+                                                    'Average turnover per rebalance'],
+                              decimals={'Sharpe ratio': 3, 'Final value of 1 USD': 3}), width='stretch')
+
+    cagr_gap = sensitivity.iloc[0, 0] - sensitivity.iloc[0, -1]
+    st.info(f'Going from {cost_levels[0]} to {cost_levels[-1]} bps lowers the CAGR by only {cagr_gap:.2%} a year. '
+            f'With fixed weights, about {avg_turnover:.1%} of the portfolio is traded at each rebalancing, '
+            'so costs have a small effect.', icon='💡')
+
+# ---------------------------------------------------------------
+# Tab 5: About
+# ---------------------------------------------------------------
+with tab_about:
+    st.subheader('About the strategy')
+    st.markdown("""
+**Target client.** A young retail investor with a long horizon (20+ years) and a high tolerance for risk,
+who wants a simple, diversified and low-cost portfolio.
+
+**Holdings.** VTI (US stocks), VXUS (stocks from the rest of the world, developed and emerging) and BND (US bonds).
+
+**Allocation rule.** 80% equities and 20% bonds. Within equities, 60% US and 40% rest of the world.
+The weights are fixed and the portfolio is rebalanced to them on the last trading day of each quarter.
+
+**Benchmarks.** 80% ACWI + 20% BND (same risk level, rebalanced quarterly, no costs) and the ACWI (100% global equities).
+
+**Data.** Daily prices adjusted for dividends and splits from Yahoo Finance (`yfinance`);
+3-month US T-bill rate (`DTB3`) from FRED as the risk-free rate.
+
+**Main limitations.** Past performance does not guarantee future results. The portfolio is in USD, so a euro investor
+also bears currency risk. US-listed ETFs are generally not available to EU retail investors, who would use UCITS equivalents.
+Transaction costs are an assumption.
+""")
+
+    download = pd.concat([CumulativeReturns.add_prefix('Value: '), drawdown.add_prefix('Drawdown: ')], axis=1)
+    st.download_button('⬇ Download the results (CSV)', download.to_csv().encode('utf-8'),
+                       file_name='portfolio_backtest.csv', mime='text/csv')
 
 st.caption(f'Sample: {prices.index[0].date()} to {prices.index[-1].date()} · '
            f'Average risk-free rate (3-month T-bill): {rf_annual:.2%} · '

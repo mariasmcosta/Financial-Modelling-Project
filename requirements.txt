@@ -2,6 +2,7 @@ streamlit
 yfinance
 pandas
 numpy
-matplotlib
+plotly
+jinja2
 statsmodels
 pandas_datareader
