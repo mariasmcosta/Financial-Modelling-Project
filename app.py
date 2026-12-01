@@ -55,6 +55,11 @@ h2, h3 { letter-spacing: -0.01em; font-weight: 500 !important; }
 .insight li { margin: 4px 0; color: #d6d6dc; }
 
 .stTabs [data-baseweb="tab-list"] { gap: 8px; }
+.stTabs [role="tablist"] { gap: 8px; }
+.stTabs [role="tab"] { border: 1px solid #34343d; border-radius: 999px; padding: 6px 18px; height: auto; background: transparent; }
+.stTabs [role="tab"][aria-selected="true"] { background: #f1f1f4; }
+.stTabs [role="tab"][aria-selected="true"] p { color: #0b0b0d; }
+.stTabs .react-aria-SelectionIndicator { display: none; }
 .stTabs [data-baseweb="tab"] { border: 1px solid #34343d; border-radius: 999px; padding: 6px 18px; height: auto; background: transparent; }
 .stTabs [aria-selected="true"] { background: #f1f1f4; }
 .stTabs [aria-selected="true"] p { color: #0b0b0d; }
