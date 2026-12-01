@@ -1,5 +1,5 @@
-# Global 80/20 portfolio - interactive backtest
-# Same calculations as the group notebook
+# Orbit Global - interactive backtest of our group strategy
+# Same calculations as the group notebook (with the default settings and USD)
 
 import pandas as pd
 import numpy as np
@@ -11,8 +11,9 @@ import statsmodels.formula.api as smf
 import streamlit as st
 
 trading_days = 252
+FUND_NAME = 'Orbit Global'
 
-st.set_page_config(page_title='Global 80/20 Portfolio', page_icon='🌍', layout='wide')
+st.set_page_config(page_title=FUND_NAME, layout='wide')
 
 # ---------------------------------------------------------------
 # Look and feel (dark background, gradient cards, pill tabs)
@@ -24,15 +25,23 @@ st.markdown("""
 .block-container { padding-top: 2rem; max-width: 1250px; }
 h2, h3 { letter-spacing: -0.01em; font-weight: 500 !important; }
 
-.hero { position: relative; overflow: hidden; border-radius: 32px; padding: 38px 40px;
+.logo { position: relative; display: inline-block; width: 30px; height: 30px; border-radius: 50%; flex: none;
+        background: radial-gradient(circle at 35% 30%, #ffd2ad 0%, #ff8a5b 40%, #6f6cff 95%); }
+.logo:after { content: ""; position: absolute; left: -9px; top: 9px; width: 46px; height: 12px; border-radius: 50%;
+        border: 1.6px solid rgba(255,255,255,0.75); transform: rotate(-18deg); }
+.brand { position: relative; display: flex; align-items: center; gap: 14px; }
+.brand .name { font-size: 0.95rem; letter-spacing: 0.16em; text-transform: uppercase; color: #e9e9ee; font-weight: 500; }
+.side-brand { display: flex; align-items: center; gap: 12px; margin: 4px 0 14px; }
+.side-brand .name { font-size: 1.05rem; font-weight: 500; color: #f1f1f4; letter-spacing: 0.02em; }
+
+.hero { position: relative; overflow: hidden; border-radius: 32px; padding: 34px 40px 36px;
         background: #121216; border: 1px solid #23232a; margin-bottom: 18px; }
 .hero:before { content: ""; position: absolute; width: 460px; height: 460px; right: -90px; top: -170px;
         background: radial-gradient(circle, #ffb07a 0%, #ff7a45 28%, #6f6cff 55%, rgba(0,0,0,0) 72%);
         filter: blur(34px); opacity: 0.9; }
 .hero:after { content: ""; position: absolute; width: 700px; height: 700px; right: -260px; top: -300px;
         border: 1px solid rgba(255,255,255,0.18); border-radius: 50%; }
-.hero .eyebrow { position: relative; font-size: 0.85rem; letter-spacing: 0.12em; text-transform: uppercase; color: #a9a9b3; }
-.hero .title { position: relative; font-size: 2.6rem; font-weight: 500; line-height: 1.1; margin: 10px 0 12px; color: #fff; letter-spacing: -0.02em; }
+.hero .title { position: relative; font-size: 2.6rem; font-weight: 500; line-height: 1.1; margin: 22px 0 12px; color: #fff; letter-spacing: -0.02em; }
 .hero .text { position: relative; max-width: 640px; color: #c9c9d1; font-size: 1.02rem; }
 .hero .pills { position: relative; margin-top: 18px; display: flex; gap: 8px; flex-wrap: wrap; }
 .hero .pill { border: 1px solid #3a3a44; border-radius: 999px; padding: 5px 14px; font-size: 0.85rem; color: #e6e6ea; background: rgba(18,18,22,0.6); }
@@ -54,16 +63,18 @@ h2, h3 { letter-spacing: -0.01em; font-weight: 500 !important; }
 .insight ul { margin: 6px 0 0 0; padding-left: 18px; }
 .insight li { margin: 4px 0; color: #d6d6dc; }
 
-.stTabs [data-baseweb="tab-list"] { gap: 8px; }
+.verdict { border-radius: 28px; padding: 24px 26px; margin: 10px 0 16px; color: #fff;
+           background: radial-gradient(circle at 85% 20%, rgba(255,138,91,0.55) 0%, rgba(111,108,255,0.35) 35%, #121216 70%);
+           border: 1px solid #26262e; }
+.verdict .tag { font-size: 0.8rem; letter-spacing: 0.14em; text-transform: uppercase; color: #c9c9d1; }
+.verdict .big { font-size: 2rem; font-weight: 500; margin: 8px 0 6px; letter-spacing: -0.02em; }
+.verdict .text { color: #d6d6dc; max-width: 720px; }
+
 .stTabs [role="tablist"] { gap: 8px; }
 .stTabs [role="tab"] { border: 1px solid #34343d; border-radius: 999px; padding: 6px 18px; height: auto; background: transparent; }
 .stTabs [role="tab"][aria-selected="true"] { background: #f1f1f4; }
 .stTabs [role="tab"][aria-selected="true"] p { color: #0b0b0d; }
 .stTabs .react-aria-SelectionIndicator { display: none; }
-.stTabs [data-baseweb="tab"] { border: 1px solid #34343d; border-radius: 999px; padding: 6px 18px; height: auto; background: transparent; }
-.stTabs [aria-selected="true"] { background: #f1f1f4; }
-.stTabs [aria-selected="true"] p { color: #0b0b0d; }
-.stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] { display: none; }
 div[data-testid="stExpander"] details { border-radius: 18px; }
 </style>
 """, unsafe_allow_html=True)
@@ -72,7 +83,7 @@ div[data-testid="stExpander"] details { border-radius: 18px; }
 # User inputs (default values = the strategy in the prospectus)
 # ---------------------------------------------------------------
 DEFAULTS = {'equity_pct': 80, 'us_pct': 60, 'frequency': 'Quarterly', 'cost_bps': 10,
-            'start': date(2011, 4, 1), 'end': date(2025, 12, 31)}
+            'start': date(2011, 4, 1), 'end': date(2025, 12, 31), 'currency': 'USD'}
 for key, value in DEFAULTS.items():
     if key not in st.session_state:
         st.session_state[key] = value
@@ -84,6 +95,8 @@ def reset_settings():
     st.session_state['just_reset'] = True
 
 
+st.sidebar.markdown(f'<div class="side-brand"><span class="logo"></span><span class="name">{FUND_NAME}</span></div>',
+                    unsafe_allow_html=True)
 st.sidebar.markdown('### Assumptions')
 st.sidebar.caption('Change any assumption and the whole app updates.')
 equity_pct = st.sidebar.slider('Equity weight (%)', 0, 100, step=5, key='equity_pct',
@@ -94,9 +107,12 @@ frequency = st.sidebar.selectbox('Rebalancing frequency', ['Quarterly', 'Monthly
                                  help='How often the portfolio is brought back to the target weights.')
 cost_bps = st.sidebar.slider('Transaction costs (bps)', 0, 50, step=5, key='cost_bps',
                              help='Cost paid on the amount traded at each rebalancing. 1 bp = 0.01%.')
+currency = st.sidebar.radio('Investor currency', ['USD', 'EUR'], key='currency', horizontal=True,
+                            help='EUR shows the results as seen by a euro investor: every return is converted '
+                                 'with the EUR/USD exchange rate, so currency moves are included.')
 start = st.sidebar.date_input('Start date', value=None, min_value=date(2011, 4, 1), max_value=date(2025, 1, 1), key='start')
 end = st.sidebar.date_input('End date', value=None, min_value=date(2012, 1, 1), max_value=date(2025, 12, 31), key='end')
-st.sidebar.button('↺ Reset to prospectus strategy', on_click=reset_settings, width='stretch')
+st.sidebar.button('Reset to prospectus strategy', on_click=reset_settings, width='stretch')
 
 equity = equity_pct / 100
 us = us_pct / 100
@@ -114,13 +130,15 @@ st.sidebar.write(f'VTI {portfolio_weights[0]:.0%} · VXUS {portfolio_weights[1]:
 st.sidebar.markdown(f'**Benchmark:** {equity:.0%} ACWI + {1 - equity:.0%} BND')
 
 # Notifications when the settings change
-current = (equity_pct, us_pct, frequency, cost_bps, start, end)
-is_default = current == tuple(DEFAULTS.values())
+current = {key: st.session_state[key] for key in DEFAULTS}
+is_default = current == DEFAULTS
 previous = st.session_state.get('previous_settings')
 if st.session_state.pop('just_reset', False):
-    st.toast('Back to the prospectus strategy (80/20, 60% US, quarterly, 10 bps).', icon='↺')
+    st.toast('Back to the prospectus strategy: 80/20, 60% US, quarterly, 10 bps, USD.')
+elif st.session_state.pop('quiz_loaded', None) is not None:
+    st.toast(f'Loaded the suggested mix: {equity_pct}% equities / {100 - equity_pct}% bonds.')
 elif previous is not None and previous != current:
-    st.toast(f'Updated: {equity_pct}% equities · {us_pct}% US · {frequency} · {cost_bps} bps', icon='✅')
+    st.toast(f'Updated: {equity_pct}% equities · {us_pct}% US · {frequency} · {cost_bps} bps · {currency}')
 st.session_state['previous_settings'] = current
 
 
@@ -144,6 +162,19 @@ def load_data():
     return prices[all_tickers], rf_daily
 
 
+
+@st.cache_data
+def load_euro_data(price_index):
+    # EUR/USD exchange rate (USD per 1 EUR) and 3-month euro interbank rate (annual %, monthly data), from FRED
+    data_start = date(2011, 1, 1)
+    data_end = date(2025, 12, 31)
+    fx = DataReader('DEXUSEU', 'fred', data_start, data_end)['DEXUSEU']
+    eur_rate = DataReader('IR3TIB01EZM156N', 'fred', data_start, data_end)['IR3TIB01EZM156N']
+    # Use the last value known on each trading day (forward fill only uses past information)
+    fx = fx.reindex(fx.index.union(price_index)).ffill().reindex(price_index)
+    eur_rate = eur_rate.reindex(eur_rate.index.union(price_index)).ffill().reindex(price_index)
+    return fx, eur_rate / 100 / trading_days
+
 if start is None or end is None:
     st.warning('Please choose a start and an end date in the sidebar.')
     st.stop()
@@ -156,6 +187,23 @@ with st.spinner('Downloading market data from Yahoo Finance and FRED...'):
 prices = all_prices.loc[str(start):str(end)]
 returns = prices.pct_change().dropna()
 rf_daily = all_rf.loc[returns.index]
+
+# Euro investor: convert every USD return into EUR with the exchange rate
+fx_effect = None
+if currency == 'EUR':
+    try:
+        with st.spinner('Downloading EUR/USD exchange rates from FRED...'):
+            fx_all, eur_rf_all = load_euro_data(all_prices.index)
+        fx = fx_all.loc[prices.index]
+        # A USD asset earns (1 + r_usd) in dollars; in euros it also gains or loses the change in EUR/USD
+        fx_factor = (fx.shift(1) / fx).loc[returns.index]
+        usd_returns = returns.copy()
+        returns = (1 + returns).mul(fx_factor, axis=0) - 1
+        rf_daily = eur_rf_all.loc[returns.index].fillna(rf_daily)
+        fx_effect = {'usd_per_eur_start': fx.iloc[0], 'usd_per_eur_end': fx.iloc[-1], 'usd_returns': usd_returns}
+    except Exception:
+        st.warning('The exchange-rate data could not be downloaded right now, so the results are shown in USD.')
+        currency = 'USD'
 
 # Last trading day of each rebalancing period
 rebalance_days = returns.groupby(returns.index.to_period(period_code)).tail(1).index
@@ -230,6 +278,7 @@ bench_label = f'Benchmark ({equity:.0%} ACWI / {1 - equity:.0%} BND)'
 series = ['Portfolio', 'Benchmark', 'ACWI_only']
 CumulativeReturns = (1 + returns[series]).cumprod()
 CumulativeReturns.loc[prices.index[0]] = 1
+cur = currency
 CumulativeReturns = CumulativeReturns.sort_index()
 CumulativeReturns.columns = ['Portfolio', bench_label, 'ACWI']
 
@@ -290,6 +339,7 @@ def bar_chart(values, title, y_format, text_format):
     return fig
 
 
+rf_name = '3-month euro interbank rate' if cur == 'EUR' else '3-month US T-bill'
 stats = performance(returns['Portfolio'], returns['Benchmark'])
 bench_stats = performance(returns['Benchmark'], returns['ACWI_only'])
 acwi_stats = performance(returns['ACWI_only'], returns['Benchmark'])
@@ -315,8 +365,8 @@ else:
 # ---------------------------------------------------------------
 st.markdown(f"""
 <div class="hero">
-<div class="eyebrow">Investor prospectus · interactive backtest</div>
-<div class="title">Global 80/20 Portfolio</div>
+<div class="brand"><span class="logo"></span><span class="name">{FUND_NAME}</span></div>
+<div class="title">The whole world,<br>in one portfolio.</div>
 <div class="text">A simple, low-cost way to own the world: US and international equities for long-term growth,
 with bonds to soften the falls. Change the assumptions in the sidebar and see how the strategy would have performed.</div>
 <div class="pills">
@@ -326,6 +376,7 @@ with bonds to soften the falls. Change the assumptions in the sidebar and see ho
 <span class="pill">{frequency} rebalancing</span>
 <span class="pill">{cost_bps} bps costs</span>
 <span class="pill">{prices.index[0]:%b %Y} – {prices.index[-1]:%b %Y}</span>
+<span class="pill">{cur} investor</span>
 </div>
 </div>
 """, unsafe_allow_html=True)
@@ -334,19 +385,19 @@ with bonds to soften the falls. Change the assumptions in the sidebar and see ho
 years_in_sample = len(returns) / trading_days
 if is_default:
     st.success('You are viewing the strategy described in the prospectus. '
-               'These are the same numbers as in our notebook.', icon='📘')
+               'These are the same numbers as in our notebook.')
 else:
     st.info('You are exploring a variation of the prospectus strategy. '
-            'Use "Reset to prospectus strategy" in the sidebar to go back.', icon='🧭')
+            'Use "Reset to prospectus strategy" in the sidebar to go back.')
 if years_in_sample < 3:
     st.warning(f'The sample covers only {years_in_sample:.1f} years. With such a short period the measures '
-               'are very sensitive to a few events, so read them with care.', icon='⚠️')
+               'are very sensitive to a few events, so read them with care.')
 if equity_pct in (0, 100):
     st.warning('With 0% or 100% in equities, the portfolio holds only one asset class, '
-               'so it is no longer a balanced portfolio like the one in the prospectus.', icon='⚠️')
+               'so it is no longer a balanced portfolio like the one in the prospectus.')
 
-tab_overview, tab_bench, tab_risk, tab_costs, tab_about = st.tabs(
-    ['Overview', 'vs Benchmarks', 'Risk', 'Costs', 'About the strategy'])
+tab_overview, tab_bench, tab_risk, tab_costs, tab_fit, tab_about = st.tabs(
+    ['Overview', 'vs Benchmarks', 'Risk', 'Costs', 'Is this for you?', 'About the strategy'])
 
 # ---------------------------------------------------------------
 # Tab 1: Overview
@@ -354,9 +405,9 @@ tab_overview, tab_bench, tab_risk, tab_costs, tab_about = st.tabs(
 with tab_overview:
     st.markdown(f"""
 <div class="kpi-grid">
-<div class="kpi coral" title="What 1 USD invested at the start would be worth at the end, after costs.">
-<div class="label">Final value of 1 USD</div>
-<div class="value">{final_value:.2f}<small>USD</small></div>
+<div class="kpi coral" title="What 1 {cur} invested at the start would be worth at the end, after costs.">
+<div class="label">Final value of 1 {cur}</div>
+<div class="value">{final_value:.2f}<small>{cur}</small></div>
 <div class="sub">{final_value - final_bench:+.2f} vs benchmark</div>
 </div>
 <div class="kpi sage" title="Average yearly growth rate over the whole period (compound annual growth rate).">
@@ -382,7 +433,7 @@ with tab_overview:
 <div class="insight">
 <b>Key insights</b>
 <ul>
-<li>1 USD invested on {prices.index[0]:%d %b %Y} would have grown to <b>{final_value:.2f} USD</b>, {better} the benchmark ({final_bench:.2f} USD).</li>
+<li>1 {cur} invested on {prices.index[0]:%d %b %Y} would have grown to <b>{final_value:.2f} {cur}</b>, {better} the benchmark ({final_bench:.2f} {cur}).</li>
 <li>The worst fall was <b>{max_dd:.1%}</b>, from {peak_day:%b %Y} to {trough_day:%b %Y}; {recovery_text}.</li>
 <li>The portfolio was {'less' if stats['Volatility'] < acwi_stats['Volatility'] else 'more'} volatile than an all-equity investment in the ACWI
 ({stats['Volatility']:.1%} vs {acwi_stats['Volatility']:.1%} a year), mainly because of the {1 - equity:.0%} in bonds.</li>
@@ -390,9 +441,21 @@ with tab_overview:
 </div>
 """, unsafe_allow_html=True)
 
-    st.subheader('Growth of 1 USD')
+    if fx_effect is not None:
+        usd_port, _ = backtest(fx_effect['usd_returns'][tickers], portfolio_weights, cost_bps)
+        usd_cagr = (1 + usd_port).prod() ** (1 / years) - 1
+        fx_change = fx_effect['usd_per_eur_start'] / fx_effect['usd_per_eur_end'] - 1
+        direction = 'rose' if fx_change > 0 else 'fell'
+        st.info(f'Euro investor view. Over this period the dollar {direction} {abs(fx_change):.1%} against the euro '
+                f'(EUR/USD went from {fx_effect["usd_per_eur_start"]:.2f} to {fx_effect["usd_per_eur_end"]:.2f}). '
+                f'For a euro investor the CAGR is {stats["Annualized return (CAGR)"]:.2%}, against {usd_cagr:.2%} in dollars: '
+                f'the currency {"added" if stats["Annualized return (CAGR)"] > usd_cagr else "removed"} '
+                f'{abs(stats["Annualized return (CAGR)"] - usd_cagr):.2%} a year. The benchmarks are converted in the same way, '
+                'so the comparison stays fair. The risk-free rate is the 3-month euro interbank rate.')
+
+    st.subheader(f'Growth of 1 {cur}')
     st.caption('Hover to see the values on each date. Drag to zoom in on a period, double-click to reset.')
-    st.plotly_chart(line_chart(CumulativeReturns, 'Value of 1 USD', '.2f', dashed=('ACWI',)), width='stretch')
+    st.plotly_chart(line_chart(CumulativeReturns, f'Value of 1 {cur}', '.2f', dashed=('ACWI',)), width='stretch')
 
     st.subheader('Performance measures')
     standalone = ['Average annualized return', 'Annualized return (CAGR)', 'Volatility', 'Sharpe ratio']
@@ -408,9 +471,9 @@ with tab_overview:
     with st.expander('How to read these measures'):
         st.markdown(f"""
 - **Average annualized return**: the average daily return, compounded over a year (252 trading days).
-- **Annualized return (CAGR)**: the yearly growth rate that turns 1 USD into the final value. It is what an investor actually earned per year.
+- **Annualized return (CAGR)**: the yearly growth rate that turns 1 {cur} into the final value. It is what an investor actually earned per year.
 - **Volatility**: how much returns move around in a typical year. Higher volatility means a bumpier ride.
-- **Sharpe ratio**: return above the risk-free rate ({rf_annual:.2%} a year on average, 3-month US T-bill) per unit of volatility. Higher is better: more return for each unit of risk.
+- **Sharpe ratio**: return above the risk-free rate ({rf_annual:.2%} a year on average, {rf_name}) per unit of volatility. Higher is better: more return for each unit of risk.
 """)
 
 # ---------------------------------------------------------------
@@ -427,11 +490,11 @@ with tab_bench:
     p_value = stats['Alpha p-value']
     if p_value < 0.05:
         st.success(f'Against the benchmark, alpha is {stats["Alpha (annualized)"]:.2%} a year and statistically '
-                   f'significant (p-value {p_value:.3f} < 0.05).', icon='📈')
+                   f'significant (p-value {p_value:.3f} < 0.05).')
     else:
         st.info(f'Against the benchmark, alpha is {stats["Alpha (annualized)"]:.2%} a year, but it is not statistically '
                 f'significant (p-value {p_value:.3f} ≥ 0.05): we cannot rule out that the difference is due to chance.',
-                icon='🔎')
+                )
 
     with st.expander('How to read these measures'):
         st.markdown("""
@@ -448,8 +511,16 @@ with tab_bench:
 # ---------------------------------------------------------------
 with tab_risk:
     st.subheader('Drawdown')
-    st.caption('Fall from the highest value reached so far. Click a name in the legend to hide or show it.')
-    st.plotly_chart(line_chart(drawdown, 'Drawdown', '.1%', dashed=('ACWI',), fill_portfolio=True), width='stretch')
+    st.caption('Fall from the highest value reached so far. Choose which series to show: one, two or all three.')
+    dd_options = {'Portfolio': 'Portfolio', 'Benchmark': bench_label, 'ACWI': 'ACWI'}
+    dd_choice = st.pills('Series', list(dd_options), selection_mode='multi', default=['Portfolio', 'Benchmark'],
+                         key='dd_series', label_visibility='collapsed')
+    if not dd_choice:
+        st.info('Select at least one series to show the drawdown chart.')
+    else:
+        dd_cols = [dd_options[name] for name in dd_options if name in dd_choice]
+        st.plotly_chart(line_chart(drawdown[dd_cols], 'Drawdown', '.1%', dashed=('ACWI',), fill_portfolio=True),
+                        width='stretch')
 
     st.subheader('Returns by calendar year')
     annual = (1 + returns[series]).groupby(returns.index.year).prod() - 1
@@ -466,7 +537,7 @@ with tab_risk:
         st.caption(f'{first_year} is a partial year (from {prices.index[0]:%d %b}).')
     worst_year = annual['Portfolio'].idxmin()
     st.info(f'The worst calendar year for the portfolio was {worst_year} ({annual.loc[worst_year, "Portfolio"]:.1%}), '
-            f'and the best was {annual["Portfolio"].idxmax()} ({annual["Portfolio"].max():.1%}).', icon='📅')
+            f'and the best was {annual["Portfolio"].idxmax()} ({annual["Portfolio"].max():.1%}).')
 
 # ---------------------------------------------------------------
 # Tab 4: Costs
@@ -484,21 +555,93 @@ with tab_costs:
                                       cost_stats['Alpha (annualized)'], (1 + port_returns).cumprod().iloc[-1],
                                       turnover]
     sensitivity = pd.DataFrame(results, index=['Annualized return (CAGR)', 'Sharpe ratio', 'Alpha (annualized)',
-                                               'Final value of 1 USD', 'Average turnover per rebalance'])
+                                               'Final value of 1 ' + cur, 'Average turnover per rebalance'])
     st.dataframe(format_table(sensitivity, pct_rows=['Annualized return (CAGR)', 'Alpha (annualized)',
                                                     'Average turnover per rebalance'],
-                              decimals={'Sharpe ratio': 3, 'Final value of 1 USD': 3}), width='stretch')
+                              decimals={'Sharpe ratio': 3, 'Final value of 1 ' + cur: 3}), width='stretch')
 
     cagr_gap = sensitivity.iloc[0, 0] - sensitivity.iloc[0, -1]
     st.info(f'Going from {cost_levels[0]} to {cost_levels[-1]} bps lowers the CAGR by only {cagr_gap:.2%} a year. '
             f'With fixed weights, about {avg_turnover:.1%} of the portfolio is traded at each rebalancing, '
-            'so costs have a small effect.', icon='💡')
+            'so costs have a small effect.')
 
 # ---------------------------------------------------------------
-# Tab 5: About
+# Tab 5: Is this for you? (suitability quiz)
+# ---------------------------------------------------------------
+QUESTIONS = {
+    'q_horizon': ('How long do you plan to keep this money invested?',
+                  ['Less than 5 years', '5 to 10 years', '10 to 20 years', 'More than 20 years']),
+    'q_fall': ('Your portfolio falls 20% in a few months. What do you do?',
+               ['Sell everything', 'Sell part of it', 'Hold and wait', 'Invest more']),
+    'q_goal': ('What is your main goal?',
+               ['Protect what I have', 'Steady, balanced growth', 'Long-term growth', 'Maximum growth']),
+    'q_experience': ('How much investing experience do you have?',
+                     ['None', 'Some (savings products, funds)', 'I invest regularly', 'A lot']),
+}
+PROFILES = [(3, 'Conservative', 40), (6, 'Moderate', 60), (9, 'Growth', 80), (12, 'Adventurous', 90)]
+
+
+def load_suggestion(weight):
+    st.session_state['equity_pct'] = weight
+    st.session_state['quiz_loaded'] = weight
+
+
+with tab_fit:
+    st.subheader('Is this portfolio for you?')
+    st.caption('Four quick questions to see which mix of equities and bonds fits your profile. '
+               'This is an educational tool, not investment advice.')
+    answers = {}
+    for key, (question, options) in QUESTIONS.items():
+        answers[key] = st.radio(question, options, index=None, key=key, horizontal=True)
+
+    if None in answers.values():
+        st.caption('Answer all four questions to see the result.')
+    else:
+        score = sum(QUESTIONS[key][1].index(answer) for key, answer in answers.items())
+        profile, suggested = next((name, weight) for limit, name, weight in PROFILES if score <= limit)
+        short_horizon = answers['q_horizon'] == QUESTIONS['q_horizon'][1][0]
+        if short_horizon:
+            profile, suggested = 'Short horizon', 40
+
+        # How the suggested mix would have behaved in the same period (same rules, same costs)
+        fit_weights = np.array([suggested / 100 * us, suggested / 100 * (1 - us), 1 - suggested / 100])
+        fit_returns, _ = backtest(returns[tickers], fit_weights, cost_bps)
+        fit_value = (1 + fit_returns).cumprod()
+        fit_dd = (fit_value / fit_value.cummax() - 1).min()
+        fit_cagr = fit_value.iloc[-1] ** (1 / years) - 1
+
+        if short_horizon:
+            verdict = ('With less than 5 years, a large fall may not have time to recover before you need the money. '
+                       f'{FUND_NAME} is built for long horizons, so it is probably not the right product for this money.')
+        elif suggested == 80:
+            verdict = (f'Your answers match the investor {FUND_NAME} was designed for: a long horizon and the ability '
+                       'to stay invested through falls. The 80/20 prospectus mix fits your profile.')
+        elif suggested < 80:
+            verdict = (f'The 80/20 prospectus mix takes more risk than your answers suggest. '
+                       f'A mix with {suggested}% in equities would have given a smoother ride.')
+        else:
+            verdict = ('You are comfortable with more risk than the prospectus mix. The 80/20 still fits, '
+                       f'but you could hold up to {suggested}% in equities.')
+
+        st.markdown(f"""
+<div class="verdict">
+<div class="tag">Your profile · {profile}</div>
+<div class="big">{suggested}% equities · {100 - suggested}% bonds</div>
+<div class="text">{verdict}<br><br>In this period, that mix would have grown at <b>{fit_cagr:.1%}</b> a year,
+with a worst fall of <b>{fit_dd:.1%}</b>. Could you have lived through that fall without selling?</div>
+</div>
+""", unsafe_allow_html=True)
+        if suggested != equity_pct:
+            st.button(f'Load the {suggested}/{100 - suggested} mix into the app', on_click=load_suggestion,
+                      args=(suggested,), type='primary')
+        else:
+            st.caption('This is the mix currently shown in the app.')
+
+# ---------------------------------------------------------------
+# Tab 6: About
 # ---------------------------------------------------------------
 with tab_about:
-    st.subheader('About the strategy')
+    st.subheader(f'About {FUND_NAME}')
     st.markdown("""
 **Target client.** A young retail investor with a long horizon (20+ years) and a high tolerance for risk,
 who wants a simple, diversified and low-cost portfolio.
@@ -513,6 +656,9 @@ The weights are fixed and the portfolio is rebalanced to them on the last tradin
 **Data.** Daily prices adjusted for dividends and splits from Yahoo Finance (`yfinance`);
 3-month US T-bill rate (`DTB3`) from FRED as the risk-free rate.
 
+**Euro investor view.** With EUR selected, every return is converted with the EUR/USD rate (`DEXUSEU`, FRED)
+and the risk-free rate is the 3-month euro interbank rate (`IR3TIB01EZM156N`, FRED, monthly).
+
 **Main limitations.** Past performance does not guarantee future results. The portfolio is in USD, so a euro investor
 also bears currency risk. US-listed ETFs are generally not available to EU retail investors, who would use UCITS equivalents.
 Transaction costs are an assumption.
@@ -523,7 +669,7 @@ Transaction costs are an assumption.
                        file_name='portfolio_backtest.csv', mime='text/csv')
 
 st.caption(f'Sample: {prices.index[0].date()} to {prices.index[-1].date()} · '
-           f'Average risk-free rate (3-month T-bill): {rf_annual:.2%} · '
+           f'Average risk-free rate ({rf_name}): {rf_annual:.2%} · '
            f'Average turnover per rebalance: {avg_turnover:.2%} · '
-           'Data: Yahoo Finance (adjusted prices) and FRED (DTB3). '
+           'Data: Yahoo Finance (adjusted prices) and FRED (DTB3; DEXUSEU and IR3TIB01EZM156N in EUR mode). '
            'Benchmarks have no transaction costs. Past performance does not guarantee future results.')
