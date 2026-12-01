@@ -164,15 +164,15 @@ def load_data():
 
 
 @st.cache_data
-def load_euro_data(price_index):
+def load_euro_data(_price_index):
     # EUR/USD exchange rate (USD per 1 EUR) and 3-month euro interbank rate (annual %, monthly data), from FRED
     data_start = date(2011, 1, 1)
     data_end = date(2025, 12, 31)
     fx = DataReader('DEXUSEU', 'fred', data_start, data_end)['DEXUSEU']
     eur_rate = DataReader('IR3TIB01EZM156N', 'fred', data_start, data_end)['IR3TIB01EZM156N']
     # Use the last value known on each trading day (forward fill only uses past information)
-    fx = fx.reindex(fx.index.union(price_index)).ffill().reindex(price_index)
-    eur_rate = eur_rate.reindex(eur_rate.index.union(price_index)).ffill().reindex(price_index)
+    fx = fx.reindex(fx.index.union(_price_index)).ffill().reindex(_price_index)
+    eur_rate = eur_rate.reindex(eur_rate.index.union(_price_index)).ffill().reindex(_price_index)
     return fx, eur_rate / 100 / trading_days
 
 if start is None or end is None:
