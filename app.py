@@ -202,7 +202,7 @@ if currency == 'EUR':
         rf_daily = eur_rf_all.loc[returns.index].fillna(rf_daily)
         fx_effect = {'usd_per_eur_start': fx.iloc[0], 'usd_per_eur_end': fx.iloc[-1], 'usd_returns': usd_returns}
     except Exception:
-        st.warning('The exchange-rate data could not be downloaded right now, so the results are shown in USD.')
+        st.warning('The exchange-rate data could not be downloaded right now, so the results are shown in USD. Error: ' + repr(__import__('sys').exc_info()[1])[:400])
         currency = 'USD'
 
 # Last trading day of each rebalancing period
