@@ -236,37 +236,42 @@ rf_annual = (1 + rf_daily.mean()) ** trading_days - 1
 
 
 def performance(port, bench):
-    mean_return_annualized = (1 + port.mean()) ** trading_days - 1
+    mean_return_annualised = (1 + port.mean()) ** trading_days - 1
     # Total return: (final value - initial value) / initial value, starting from 1
     cumulative = (1 + port).cumprod()
     initial_value = 1
     total_return = (cumulative.iloc[-1] - initial_value) / initial_value
-    annualized_return = (1 + total_return) ** (1 / years) - 1
+    annualised_return = (1 + total_return) ** (1 / years) - 1
     volatility = port.std() * np.sqrt(trading_days)
-    sharpe_ratio = (mean_return_annualized - rf_annual) / volatility
+    sharpe_ratio = (mean_return_annualised - rf_annual) / volatility
     data = pd.DataFrame({'Portfolio_Excess': port - rf_daily,
                          'Market_Excess': bench - rf_daily})
     CAPM_fit = smf.ols(formula='Portfolio_Excess ~ Market_Excess', data=data).fit()
     beta = CAPM_fit.params['Market_Excess']
-    alpha_annualized = (1 + CAPM_fit.params['Intercept']) ** trading_days - 1
+    alpha_annualised = (1 + CAPM_fit.params['Intercept']) ** trading_days - 1
     alpha_pvalue = CAPM_fit.pvalues['Intercept']
+    # Same regression with Newey-West (HAC) standard errors, five lags (notebook Section 8.2)
+    CAPM_hac = smf.ols(formula='Portfolio_Excess ~ Market_Excess', data=data).fit(
+        cov_type='HAC', cov_kwds={'maxlags': 5}, use_t=True)
+    alpha_pvalue_hac = CAPM_hac.pvalues['Intercept']
     r_squared_adj = CAPM_fit.rsquared_adj
     active_return = port - bench
     tracking_error = active_return.std() * np.sqrt(trading_days)
     information_ratio = active_return.mean() * trading_days / tracking_error if tracking_error > 0 else np.nan
-    return pd.Series({'Average annualized return': mean_return_annualized,
-                      'Annualized return (CAGR)': annualized_return,
+    return pd.Series({'Average annualised return': mean_return_annualised,
+                      'Annualised return (CAGR)': annualised_return,
                       'Volatility': volatility,
                       'Sharpe ratio': sharpe_ratio,
-                      'Alpha (annualized)': alpha_annualized,
-                      'Alpha p-value': alpha_pvalue,
+                      'Alpha (annualised)': alpha_annualised,
+                      'Alpha p-value (OLS)': alpha_pvalue,
+                      'Alpha p-value (HAC)': alpha_pvalue_hac,
                       'Beta': beta,
                       'R-squared (adj.)': r_squared_adj,
                       'Tracking error': tracking_error,
                       'Information ratio': information_ratio})
 
 
-returns['Portfolio'], avg_turnover = backtest(returns[tickers], portfolio_weights, cost_bps)
+returns['Strategy'], avg_turnover = backtest(returns[tickers], portfolio_weights, cost_bps)
 returns['Benchmark'], _ = backtest(returns[bench_tickers], bench_weights, 0)
 returns['ACWI_only'] = returns['ACWI']
 
@@ -274,20 +279,20 @@ returns['ACWI_only'] = returns['ACWI']
 # ---------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------
-bench_label = f'Benchmark ({equity:.0%} ACWI / {1 - equity:.0%} BND)'
-series = ['Portfolio', 'Benchmark', 'ACWI_only']
+bench_label = f'{equity_pct}/{100 - equity_pct} benchmark'
+series = ['Strategy', 'Benchmark', 'ACWI_only']
 CumulativeReturns = (1 + returns[series]).cumprod()
 CumulativeReturns.loc[prices.index[0]] = 1
 cur = currency
 CumulativeReturns = CumulativeReturns.sort_index()
-CumulativeReturns.columns = ['Portfolio', bench_label, 'ACWI']
+CumulativeReturns.columns = ['Strategy', bench_label, 'ACWI']
 
 drawdown = CumulativeReturns / CumulativeReturns.cummax() - 1
 
 # Same colour for each series in every chart
-colors = {'Portfolio': '#ff8a5b', bench_label: '#7b8cff', 'ACWI': '#8c8c96'}
-short_names = ['Portfolio', 'Benchmark', 'ACWI']
-short_colors = [colors['Portfolio'], colors[bench_label], colors['ACWI']]
+colors = {'Strategy': '#2b8fd6', bench_label: '#e0662a', 'ACWI': '#9a9a9a'}
+short_names = ['Strategy', bench_label, 'ACWI']
+short_colors = [colors['Strategy'], colors[bench_label], colors['ACWI']]
 
 
 def format_table(df, pct_rows, decimals=None):
@@ -320,10 +325,10 @@ def line_chart(df, y_title, y_format, dashed=(), fill_portfolio=False):
     for name in df.columns:
         fig.add_trace(go.Scatter(
             x=df.index, y=df[name], name=name, mode='lines',
-            line=dict(color=colors[name], width=2.4 if name == 'Portfolio' else 1.6,
+            line=dict(color=colors[name], width=2.4 if name == 'Strategy' else 1.6,
                       dash='dot' if name in dashed else 'solid'),
-            fill='tozeroy' if (fill_portfolio and name == 'Portfolio') else None,
-            fillcolor='rgba(255,138,91,0.12)',
+            fill='tozeroy' if (fill_portfolio and name == 'Strategy') else None,
+            fillcolor='rgba(43,143,214,0.14)',
             hovertemplate='%{y:' + y_format + '}'))
     style_fig(fig, y_title=y_title, y_format=y_format)
     fig.update_layout(hovermode='x unified')
@@ -340,21 +345,21 @@ def bar_chart(values, title, y_format, text_format):
 
 
 rf_name = '3-month euro interbank rate' if cur == 'EUR' else '3-month US T-bill'
-stats = performance(returns['Portfolio'], returns['Benchmark'])
+stats = performance(returns['Strategy'], returns['Benchmark'])
 bench_stats = performance(returns['Benchmark'], returns['ACWI_only'])
 acwi_stats = performance(returns['ACWI_only'], returns['Benchmark'])
-stats_acwi = performance(returns['Portfolio'], returns['ACWI_only'])
+stats_acwi = performance(returns['Strategy'], returns['ACWI_only'])
 
 final_value = CumulativeReturns.iloc[-1, 0]
 final_bench = CumulativeReturns.iloc[-1, 1]
-max_dd = drawdown['Portfolio'].min()
+max_dd = drawdown['Strategy'].min()
 max_dd_bench = drawdown[bench_label].min()
 
 # Worst fall of the portfolio: when it happened and how long it took to recover
-trough_day = drawdown['Portfolio'].idxmin()
-peak_day = CumulativeReturns['Portfolio'].loc[:trough_day].idxmax()
-after_trough = CumulativeReturns['Portfolio'].loc[trough_day:]
-recovered = after_trough[after_trough >= CumulativeReturns['Portfolio'].loc[peak_day]]
+trough_day = drawdown['Strategy'].idxmin()
+peak_day = CumulativeReturns['Strategy'].loc[:trough_day].idxmax()
+after_trough = CumulativeReturns['Strategy'].loc[trough_day:]
+recovered = after_trough[after_trough >= CumulativeReturns['Strategy'].loc[peak_day]]
 if len(recovered) > 0:
     recovery_text = f'it took {(recovered.index[0] - trough_day).days} days to get back to the previous high'
 else:
@@ -405,15 +410,15 @@ tab_overview, tab_bench, tab_risk, tab_costs, tab_fit, tab_about = st.tabs(
 with tab_overview:
     st.markdown(f"""
 <div class="kpi-grid">
-<div class="kpi coral" title="What 1 {cur} invested at the start would be worth at the end, after costs.">
-<div class="label">Final value of 1 {cur}</div>
+<div class="kpi coral" title="What {cur} 1 invested at the start would be worth at the end, after costs.">
+<div class="label">Final value of {cur} 1</div>
 <div class="value">{final_value:.2f}<small>{cur}</small></div>
 <div class="sub">{final_value - final_bench:+.2f} vs benchmark</div>
 </div>
 <div class="kpi sage" title="Average yearly growth rate over the whole period (compound annual growth rate).">
-<div class="label">Annualized return (CAGR)</div>
-<div class="value">{stats['Annualized return (CAGR)'] * 100:.2f}<small>%</small></div>
-<div class="sub">Benchmark {bench_stats['Annualized return (CAGR)']:.2%}</div>
+<div class="label">Annualised return (CAGR)</div>
+<div class="value">{stats['Annualised return (CAGR)'] * 100:.2f}<small>%</small></div>
+<div class="sub">Benchmark {bench_stats['Annualised return (CAGR)']:.2%}</div>
 </div>
 <div class="kpi pink" title="How much returns move up and down in a typical year. Higher means a bumpier ride.">
 <div class="label">Volatility</div>
@@ -422,8 +427,8 @@ with tab_overview:
 </div>
 <div class="kpi blue" title="The largest fall from a previous high. It shows the worst loss an investor would have lived through.">
 <div class="label">Maximum drawdown</div>
-<div class="value">{max_dd * 100:.1f}<small>%</small></div>
-<div class="sub">Benchmark {max_dd_bench:.1%}</div>
+<div class="value">{max_dd * 100:.2f}<small>%</small></div>
+<div class="sub">Benchmark {max_dd_bench:.2%}</div>
 </div>
 </div>
 """, unsafe_allow_html=True)
@@ -433,7 +438,7 @@ with tab_overview:
 <div class="insight">
 <b>Key insights</b>
 <ul>
-<li>1 {cur} invested on {prices.index[0]:%d %b %Y} would have grown to <b>{final_value:.2f} {cur}</b>, {better} the benchmark ({final_bench:.2f} {cur}).</li>
+<li>{cur} 1 invested on {prices.index[0]:%d %b %Y} would have grown to <b>{final_value:.2f} {cur}</b>, {better} the benchmark ({final_bench:.2f} {cur}).</li>
 <li>The worst fall was <b>{max_dd:.1%}</b>, from {peak_day:%b %Y} to {trough_day:%b %Y}; {recovery_text}.</li>
 <li>The portfolio was {'less' if stats['Volatility'] < acwi_stats['Volatility'] else 'more'} volatile than an all-equity investment in the ACWI
 ({stats['Volatility']:.1%} vs {acwi_stats['Volatility']:.1%} a year), mainly because of the {1 - equity:.0%} in bonds.</li>
@@ -448,30 +453,30 @@ with tab_overview:
         direction = 'rose' if fx_change > 0 else 'fell'
         st.info(f'Euro investor view. Over this period the dollar {direction} {abs(fx_change):.1%} against the euro '
                 f'(EUR/USD went from {fx_effect["usd_per_eur_start"]:.2f} to {fx_effect["usd_per_eur_end"]:.2f}). '
-                f'For a euro investor the CAGR is {stats["Annualized return (CAGR)"]:.2%}, against {usd_cagr:.2%} in dollars: '
-                f'the currency {"added" if stats["Annualized return (CAGR)"] > usd_cagr else "removed"} '
-                f'{abs(stats["Annualized return (CAGR)"] - usd_cagr):.2%} a year. The benchmarks are converted in the same way, '
+                f'For a euro investor the CAGR is {stats["Annualised return (CAGR)"]:.2%}, against {usd_cagr:.2%} in dollars: '
+                f'the currency {"added" if stats["Annualised return (CAGR)"] > usd_cagr else "removed"} '
+                f'{abs(stats["Annualised return (CAGR)"] - usd_cagr):.2%} a year. The benchmarks are converted in the same way, '
                 'so the comparison stays fair. The risk-free rate is the 3-month euro interbank rate.')
 
-    st.subheader(f'Growth of 1 {cur}')
+    st.subheader(f'Growth of {cur} 1')
     st.caption('Hover to see the values on each date. Drag to zoom in on a period, double-click to reset.')
-    st.plotly_chart(line_chart(CumulativeReturns, f'Value of 1 {cur}', '.2f', dashed=('ACWI',)), width='stretch')
+    st.plotly_chart(line_chart(CumulativeReturns, f'Portfolio value ({cur})', '.2f', dashed=('ACWI',)), width='stretch')
 
     st.subheader('Performance measures')
-    standalone = ['Average annualized return', 'Annualized return (CAGR)', 'Volatility', 'Sharpe ratio']
-    table = pd.DataFrame({'Portfolio': stats, 'Benchmark': bench_stats, 'ACWI': acwi_stats}).loc[standalone]
-    st.dataframe(format_table(table, pct_rows=standalone[:3]), width='stretch')
+    standalone = ['Average annualised return', 'Annualised return (CAGR)', 'Volatility', 'Sharpe ratio']
+    table = pd.DataFrame({'Strategy': stats, bench_label: bench_stats, 'ACWI': acwi_stats}).loc[standalone]
+    st.dataframe(format_table(table, pct_rows=standalone[:3], decimals={'Sharpe ratio': 3}), width='stretch')
 
     left, middle, right = st.columns(3)
-    left.plotly_chart(bar_chart(table.loc['Average annualized return'], 'Average annualized return', '.0%', '.1%'),
+    left.plotly_chart(bar_chart(table.loc['Average annualised return'], 'Average annualised return', '.0%', '.1%'),
                       width='stretch')
     middle.plotly_chart(bar_chart(table.loc['Volatility'], 'Volatility', '.0%', '.1%'), width='stretch')
-    right.plotly_chart(bar_chart(table.loc['Sharpe ratio'], 'Sharpe ratio', '.1f', '.2f'), width='stretch')
+    right.plotly_chart(bar_chart(table.loc['Sharpe ratio'], 'Sharpe ratio', '.1f', '.3f'), width='stretch')
 
     with st.expander('How to read these measures'):
         st.markdown(f"""
-- **Average annualized return**: the average daily return, compounded over a year (252 trading days).
-- **Annualized return (CAGR)**: the yearly growth rate that turns 1 {cur} into the final value. It is what an investor actually earned per year.
+- **Average annualised return**: the average daily return, compounded over a year (252 trading days).
+- **Annualised return (CAGR)**: the yearly growth rate that turns {cur} 1 into the final value. It is what an investor actually earned per year.
 - **Volatility**: how much returns move around in a typical year. Higher volatility means a bumpier ride.
 - **Sharpe ratio**: return above the risk-free rate ({rf_annual:.2%} a year on average, {rf_name}) per unit of volatility. Higher is better: more return for each unit of risk.
 """)
@@ -480,29 +485,30 @@ with tab_overview:
 # Tab 2: vs Benchmarks
 # ---------------------------------------------------------------
 with tab_bench:
-    st.subheader('Portfolio measured against each benchmark')
-    relative = ['Alpha (annualized)', 'Alpha p-value', 'Beta', 'R-squared (adj.)',
+    st.subheader('Strategy measured against each benchmark')
+    relative = ['Alpha (annualised)', 'Alpha p-value (OLS)', 'Alpha p-value (HAC)', 'Beta', 'R-squared (adj.)',
                 'Tracking error', 'Information ratio']
     vs_bench = pd.DataFrame({f'vs {bench_label}': stats, 'vs ACWI': stats_acwi}).loc[relative]
-    st.dataframe(format_table(vs_bench, pct_rows=['Alpha (annualized)', 'Tracking error'],
-                              decimals={'Alpha p-value': 3}), width='stretch')
+    st.dataframe(format_table(vs_bench, pct_rows=['Alpha (annualised)', 'Tracking error'],
+                              decimals={'Alpha p-value (OLS)': 3, 'Alpha p-value (HAC)': 3, 'Beta': 3,
+                                        'R-squared (adj.)': 3, 'Information ratio': 3}), width='stretch')
 
-    p_value = stats['Alpha p-value']
-    if p_value < 0.05:
-        st.success(f'Against the benchmark, alpha is {stats["Alpha (annualized)"]:.2%} a year and statistically '
-                   f'significant (p-value {p_value:.3f} < 0.05).')
+    p_ols, p_hac = stats['Alpha p-value (OLS)'], stats['Alpha p-value (HAC)']
+    if max(p_ols, p_hac) < 0.05:
+        st.success(f'Against the {bench_label}, alpha is {stats["Alpha (annualised)"]:.2%} a year and statistically '
+                   f'significant at the 5% level (p-value {p_ols:.3f} with OLS, {p_hac:.3f} with HAC standard errors).')
     else:
-        st.info(f'Against the benchmark, alpha is {stats["Alpha (annualized)"]:.2%} a year, but it is not statistically '
-                f'significant (p-value {p_value:.3f} ≥ 0.05): we cannot rule out that the difference is due to chance.',
-                )
+        st.info(f'Against the {bench_label}, alpha is {stats["Alpha (annualised)"]:.2%} a year, but it is not statistically '
+                f'significant at the 5% level (p-value {p_ols:.3f} with OLS, {p_hac:.3f} with HAC standard errors): '
+                'we cannot rule out that the difference is due to chance.')
 
     with st.expander('How to read these measures'):
         st.markdown("""
-- **Alpha (annualized)**: the return the portfolio earned above what its exposure to the benchmark explains (CAPM regression on daily excess returns, annualized).
-- **Alpha p-value**: below 0.05 means the alpha is statistically different from zero.
-- **Beta**: how much the portfolio moves when the benchmark moves 1%. Not annualized.
-- **R-squared (adj.)**: share of the portfolio's daily moves explained by the benchmark. Close to 1 means it behaves very much like the benchmark.
-- **Tracking error**: yearly volatility of the difference between portfolio and benchmark returns.
+- **Alpha (annualised)**: the return the strategy earned above what its exposure to the benchmark explains (CAPM regression on daily excess returns, annualised).
+- **Alpha p-value**: below 0.05 means the alpha is statistically different from zero. The OLS p-value uses ordinary standard errors; the HAC p-value uses Newey-West standard errors with five lags, which allow for heteroskedasticity and autocorrelation in daily returns.
+- **Beta**: how much the strategy moves when the benchmark moves 1%. Not annualised.
+- **R-squared (adj.)**: share of the strategy's daily moves explained by the benchmark. Close to 1 means it behaves very much like the benchmark.
+- **Tracking error**: yearly volatility of the difference between strategy and benchmark returns.
 - **Information ratio**: average yearly return above the benchmark divided by the tracking error. It shows how consistent the outperformance is.
 """)
 
@@ -512,9 +518,9 @@ with tab_bench:
 with tab_risk:
     st.subheader('Drawdown')
     st.caption('Fall from the highest value reached so far. Choose which series to show: one, two or all three.')
-    dd_options = {'Portfolio': 'Portfolio', 'Benchmark': bench_label, 'ACWI': 'ACWI'}
-    dd_choice = st.pills('Series', list(dd_options), selection_mode='multi', default=['Portfolio', 'Benchmark'],
-                         key='dd_series', label_visibility='collapsed')
+    dd_options = {'Strategy': 'Strategy', bench_label: bench_label, 'ACWI': 'ACWI'}
+    dd_choice = st.pills('Series', list(dd_options), selection_mode='multi', default=['Strategy', bench_label],
+                         key=f'dd_series_{equity_pct}', label_visibility='collapsed')
     if not dd_choice:
         st.info('Select at least one series to show the drawdown chart.')
     else:
@@ -535,9 +541,9 @@ with tab_risk:
     st.plotly_chart(fig_year, width='stretch')
     if prices.index[0].month > 1:
         st.caption(f'{first_year} is a partial year (from {prices.index[0]:%d %b}).')
-    worst_year = annual['Portfolio'].idxmin()
-    st.info(f'The worst calendar year for the portfolio was {worst_year} ({annual.loc[worst_year, "Portfolio"]:.1%}), '
-            f'and the best was {annual["Portfolio"].idxmax()} ({annual["Portfolio"].max():.1%}).')
+    worst_year = annual['Strategy'].idxmin()
+    st.info(f'The worst calendar year for the strategy was {worst_year} ({annual.loc[worst_year, "Strategy"]:.1%}), '
+            f'and the best was {annual["Strategy"].idxmax()} ({annual["Strategy"].max():.1%}).')
 
 # ---------------------------------------------------------------
 # Tab 4: Costs
@@ -551,14 +557,14 @@ with tab_costs:
     for bps in cost_levels:
         port_returns, turnover = backtest(returns[tickers], portfolio_weights, bps)
         cost_stats = performance(port_returns, returns['Benchmark'])
-        results[str(bps) + ' bps'] = [cost_stats['Annualized return (CAGR)'], cost_stats['Sharpe ratio'],
-                                      cost_stats['Alpha (annualized)'], (1 + port_returns).cumprod().iloc[-1],
+        results[str(bps) + ' bps'] = [cost_stats['Annualised return (CAGR)'], cost_stats['Sharpe ratio'],
+                                      cost_stats['Alpha (annualised)'], (1 + port_returns).cumprod().iloc[-1],
                                       turnover]
-    sensitivity = pd.DataFrame(results, index=['Annualized return (CAGR)', 'Sharpe ratio', 'Alpha (annualized)',
-                                               'Final value of 1 ' + cur, 'Average turnover per rebalance'])
-    st.dataframe(format_table(sensitivity, pct_rows=['Annualized return (CAGR)', 'Alpha (annualized)',
+    sensitivity = pd.DataFrame(results, index=['Annualised return (CAGR)', 'Sharpe ratio', 'Alpha (annualised)',
+                                               f'Final value of {cur} 1', 'Average turnover per rebalance'])
+    st.dataframe(format_table(sensitivity, pct_rows=['Annualised return (CAGR)', 'Alpha (annualised)',
                                                     'Average turnover per rebalance'],
-                              decimals={'Sharpe ratio': 3, 'Final value of 1 ' + cur: 3}), width='stretch')
+                              decimals={'Sharpe ratio': 3, f'Final value of {cur} 1': 3}), width='stretch')
 
     cagr_gap = sensitivity.iloc[0, 0] - sensitivity.iloc[0, -1]
     st.info(f'Going from {cost_levels[0]} to {cost_levels[-1]} bps lowers the CAGR by only {cagr_gap:.2%} a year. '
